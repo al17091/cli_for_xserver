@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cli-for-xserver"
+version = "1.0.0"
+description = "A fast, lightweight, zero-dependency CLI for XServer Domain API."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [
+    { name = "Koki Higashi" }
+]
+dependencies = []
+
+[project.scripts]
+xserver = "cli_for_xserver.cli:main"
+xs = "cli_for_xserver.cli:main"
+cli-for-xserver = "cli_for_xserver.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["cli_for_xserver*"]

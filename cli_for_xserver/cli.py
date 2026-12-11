@@ -29,12 +29,34 @@ from cli_for_xserver.commands.domain import (
     cmd_whois_get,
     cmd_whois_set,
 )
+from cli_for_xserver.commands.vps import (
+    cmd_vps_get,
+    cmd_vps_list,
+    cmd_vps_os_images,
+    cmd_vps_os_status,
+    cmd_vps_pf_add_rule,
+    cmd_vps_pf_delete_rule,
+    cmd_vps_pf_get,
+    cmd_vps_pf_set,
+    cmd_vps_pf_update_rule,
+    cmd_vps_plans,
+    cmd_vps_power_reboot,
+    cmd_vps_power_start,
+    cmd_vps_power_status,
+    cmd_vps_power_stop,
+    cmd_vps_protection_get,
+    cmd_vps_protection_set,
+    cmd_vps_set_memo,
+    cmd_vps_set_name,
+    cmd_vps_set_reverse_dns,
+    cmd_vps_signup_status,
+)
 
 
 def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="xserver",
-        description="cli-for-xserver: Fast, reliable, zero-dependency CLI for XServer Domain API.",
+        description="cli-for-xserver: Fast, reliable, zero-dependency CLI for XServer Domain and VPS APIs.",
     )
     parser.add_argument(
         "--version", action="version", version=f"%(prog)s {__version__}"
@@ -262,6 +284,171 @@ def create_parser() -> argparse.ArgumentParser:
     )
     p_lock_set.add_argument("--json", action="store_true", help="Output raw JSON")
 
+    # -------------------------------------------------------------
+    # vps
+    # -------------------------------------------------------------
+    p_vps = subparsers.add_parser(
+        "vps", help="VPS operations (list, get, plans, power, packet-filter, protection)"
+    )
+    vps_sub = p_vps.add_subparsers(dest="vps_action", help="VPS actions")
+
+    p_vps_list = vps_sub.add_parser("list", help="List owned VPS servers")
+    p_vps_list.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_vps_get = vps_sub.add_parser("get", help="Get VPS server details")
+    p_vps_get.add_argument("uuid", help="VPS UUID")
+    p_vps_get.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_vps_plans = vps_sub.add_parser("plans", help="List available VPS plans and pricing")
+    p_vps_plans.add_argument(
+        "--type", dest="vps_type", choices=["vps", "business"], help="Filter by VPS type"
+    )
+    p_vps_plans.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_vps_signup = vps_sub.add_parser(
+        "signup-status", help="Check VPS signup status by service ID"
+    )
+    p_vps_signup.add_argument("service_id", help="VPS signup service ID")
+    p_vps_signup.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_vps_name = vps_sub.add_parser("set-name", help="Update VPS server name")
+    p_vps_name.add_argument("uuid", help="VPS UUID")
+    p_vps_name.add_argument("name", help="New server name (1-50 chars: a-z0-9_-)")
+    p_vps_name.add_argument(
+        "--dry-run", action="store_true", help="Validate and print request without sending"
+    )
+    p_vps_name.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_vps_memo = vps_sub.add_parser("set-memo", help="Update VPS memo (pass '' to clear)")
+    p_vps_memo.add_argument("uuid", help="VPS UUID")
+    p_vps_memo.add_argument("memo", help="Memo text (max 500 chars)")
+    p_vps_memo.add_argument(
+        "--dry-run", action="store_true", help="Validate and print request without sending"
+    )
+    p_vps_memo.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_vps_rdns = vps_sub.add_parser("set-reverse-dns", help="Update reverse DNS hostname")
+    p_vps_rdns.add_argument("uuid", help="VPS UUID")
+    p_vps_rdns.add_argument("hostname", help="Reverse DNS hostname (e.g. mail.example.com)")
+    p_vps_rdns.add_argument(
+        "--dry-run", action="store_true", help="Validate and print request without sending"
+    )
+    p_vps_rdns.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    # vps power
+    p_vps_power = vps_sub.add_parser("power", help="VPS power control (status, start, reboot, stop)")
+    power_sub = p_vps_power.add_subparsers(dest="power_action", help="Power actions")
+
+    p_pow_status = power_sub.add_parser("status", help="Get VPS power status")
+    p_pow_status.add_argument("uuid", help="VPS UUID")
+    p_pow_status.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_pow_start = power_sub.add_parser("start", help="Start VPS")
+    p_pow_start.add_argument("uuid", help="VPS UUID")
+    p_pow_start.add_argument("-f", "--force", action="store_true", help="Skip confirmation prompt")
+    p_pow_start.add_argument("--dry-run", action="store_true", help="Print request without sending")
+    p_pow_start.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_pow_reboot = power_sub.add_parser("reboot", help="Reboot VPS")
+    p_pow_reboot.add_argument("uuid", help="VPS UUID")
+    p_pow_reboot.add_argument("--hard", action="store_true", help="Force hard reboot (API force=true)")
+    p_pow_reboot.add_argument("-f", "--force", action="store_true", help="Skip confirmation prompt")
+    p_pow_reboot.add_argument("--dry-run", action="store_true", help="Print request without sending")
+    p_pow_reboot.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_pow_stop = power_sub.add_parser("stop", help="Stop VPS")
+    p_pow_stop.add_argument("uuid", help="VPS UUID")
+    p_pow_stop.add_argument("-f", "--force", action="store_true", help="Skip confirmation prompt")
+    p_pow_stop.add_argument("--dry-run", action="store_true", help="Print request without sending")
+    p_pow_stop.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    # vps pf (packet-filter)
+    p_vps_pf = vps_sub.add_parser(
+        "pf",
+        aliases=["packet-filter"],
+        help="Packet filter operations (get, set, add-rule, update-rule, delete-rule)",
+    )
+    pf_sub = p_vps_pf.add_subparsers(dest="pf_action", help="Packet filter actions")
+
+    p_pf_get = pf_sub.add_parser("get", help="Get packet filter settings and rules")
+    p_pf_get.add_argument("uuid", help="VPS UUID")
+    p_pf_get.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_pf_set = pf_sub.add_parser("set", help="Enable or disable packet filter")
+    p_pf_set.add_argument("uuid", help="VPS UUID")
+    pf_group = p_pf_set.add_mutually_exclusive_group(required=True)
+    pf_group.add_argument("--enable", action="store_true", help="Enable packet filter")
+    pf_group.add_argument("--disable", action="store_true", help="Disable packet filter")
+    p_pf_set.add_argument("-f", "--force", action="store_true", help="Skip confirmation prompt")
+    p_pf_set.add_argument("--dry-run", action="store_true", help="Print request without sending")
+    p_pf_set.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_pf_add = pf_sub.add_parser("add-rule", help="Add a packet filter rule")
+    p_pf_add.add_argument("uuid", help="VPS UUID")
+    p_pf_add.add_argument(
+        "--type",
+        dest="rule_type",
+        required=True,
+        help="Rule type (ssh, web, web_http, mysql, postgresql, mail, rdp, custom)",
+    )
+    p_pf_add.add_argument("--protocol", help="Protocol for custom rule (tcp, udp, icmp)")
+    p_pf_add.add_argument("--port", help="Port or range for custom tcp/udp rule (e.g. 8080 or 8000-9000)")
+    p_pf_add.add_argument("--allowed-ip", help="Allowed source IP/CIDR or 'all' (custom only)")
+    p_pf_add.add_argument("--memo", help="Rule memo, max 500 chars (custom only)")
+    p_pf_add.add_argument("--dry-run", action="store_true", help="Validate and print request without sending")
+    p_pf_add.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_pf_upd = pf_sub.add_parser("update-rule", help="Update a packet filter rule")
+    p_pf_upd.add_argument("uuid", help="VPS UUID")
+    p_pf_upd.add_argument("rule_id", help="Packet filter rule ID")
+    p_pf_upd.add_argument("--protocol", help="Protocol (tcp, udp, icmp)")
+    p_pf_upd.add_argument("--port", help="Port or range (e.g. 8080 or 8000-9000)")
+    p_pf_upd.add_argument("--allowed-ip", help="Allowed source IP/CIDR or 'all'")
+    p_pf_upd.add_argument("--memo", help="Rule memo (max 500 chars, '' to clear)")
+    p_pf_upd.add_argument("--dry-run", action="store_true", help="Validate and print request without sending")
+    p_pf_upd.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_pf_del = pf_sub.add_parser("delete-rule", help="Delete a packet filter rule")
+    p_pf_del.add_argument("uuid", help="VPS UUID")
+    p_pf_del.add_argument("rule_id", help="Packet filter rule ID")
+    p_pf_del.add_argument("-f", "--force", action="store_true", help="Skip confirmation prompt")
+    p_pf_del.add_argument("--dry-run", action="store_true", help="Print request without deleting")
+    p_pf_del.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    # vps os-images & os-status
+    p_vps_imgs = vps_sub.add_parser("os-images", help="List available OS images for VPS")
+    p_vps_imgs.add_argument("uuid", help="VPS UUID")
+    p_vps_imgs.add_argument(
+        "--available-only", action="store_true", help="Show only images available for this VPS"
+    )
+    p_vps_imgs.add_argument(
+        "--type", dest="image_type", choices=["os", "app"], help="Filter by image type"
+    )
+    p_vps_imgs.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_vps_os_st = vps_sub.add_parser("os-status", help="Get OS reinstall status")
+    p_vps_os_st.add_argument("uuid", help="VPS UUID")
+    p_vps_os_st.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    # vps protection
+    p_vps_prot = vps_sub.add_parser(
+        "protection", help="Operation protection settings (get, set)"
+    )
+    prot_sub = p_vps_prot.add_subparsers(dest="protection_action", help="Protection actions")
+
+    p_prot_get = prot_sub.add_parser("get", help="Get operation protection settings")
+    p_prot_get.add_argument("uuid", help="VPS UUID")
+    p_prot_get.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    p_prot_set = prot_sub.add_parser("set", help="Enable or disable OS reinstall protection")
+    p_prot_set.add_argument("uuid", help="VPS UUID")
+    prot_group = p_prot_set.add_mutually_exclusive_group(required=True)
+    prot_group.add_argument("--enable", action="store_true", help="Enable OS reinstall protection")
+    prot_group.add_argument("--disable", action="store_true", help="Disable OS reinstall protection")
+    p_prot_set.add_argument("-f", "--force", action="store_true", help="Skip confirmation prompt")
+    p_prot_set.add_argument("--dry-run", action="store_true", help="Print request without sending")
+    p_prot_set.add_argument("--json", action="store_true", help="Output raw JSON")
+
     return parser
 
 
@@ -299,6 +486,20 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.command in ("lock", "registrar-lock") and not args.lock_action:
         parser.parse_args(["lock", "--help"])
         return 0
+
+    if args.command == "vps":
+        if not args.vps_action:
+            parser.parse_args(["vps", "--help"])
+            return 0
+        if args.vps_action == "power" and not args.power_action:
+            parser.parse_args(["vps", "power", "--help"])
+            return 0
+        if args.vps_action in ("pf", "packet-filter") and not args.pf_action:
+            parser.parse_args(["vps", "pf", "--help"])
+            return 0
+        if args.vps_action == "protection" and not args.protection_action:
+            parser.parse_args(["vps", "protection", "--help"])
+            return 0
 
     try:
         client = XServerClient(token=args.token, debug=args.debug)
@@ -419,6 +620,127 @@ def main(argv: Optional[List[str]] = None) -> int:
                 dry_run=args.dry_run,
                 as_json=args.json,
             )
+
+    if args.command == "vps":
+        if args.vps_action == "list":
+            return cmd_vps_list(client, as_json=args.json)
+        if args.vps_action == "get":
+            return cmd_vps_get(client, args.uuid, as_json=args.json)
+        if args.vps_action == "plans":
+            return cmd_vps_plans(client, vps_type=args.vps_type, as_json=args.json)
+        if args.vps_action == "signup-status":
+            return cmd_vps_signup_status(client, args.service_id, as_json=args.json)
+        if args.vps_action == "set-name":
+            return cmd_vps_set_name(
+                client, args.uuid, args.name, dry_run=args.dry_run, as_json=args.json
+            )
+        if args.vps_action == "set-memo":
+            return cmd_vps_set_memo(
+                client, args.uuid, args.memo, dry_run=args.dry_run, as_json=args.json
+            )
+        if args.vps_action == "set-reverse-dns":
+            return cmd_vps_set_reverse_dns(
+                client,
+                args.uuid,
+                args.hostname,
+                dry_run=args.dry_run,
+                as_json=args.json,
+            )
+        if args.vps_action == "power":
+            if args.power_action == "status":
+                return cmd_vps_power_status(client, args.uuid, as_json=args.json)
+            if args.power_action == "start":
+                return cmd_vps_power_start(
+                    client,
+                    args.uuid,
+                    force=args.force,
+                    dry_run=args.dry_run,
+                    as_json=args.json,
+                )
+            if args.power_action == "reboot":
+                return cmd_vps_power_reboot(
+                    client,
+                    args.uuid,
+                    hard=args.hard,
+                    force=args.force,
+                    dry_run=args.dry_run,
+                    as_json=args.json,
+                )
+            if args.power_action == "stop":
+                return cmd_vps_power_stop(
+                    client,
+                    args.uuid,
+                    force=args.force,
+                    dry_run=args.dry_run,
+                    as_json=args.json,
+                )
+        if args.vps_action in ("pf", "packet-filter"):
+            if args.pf_action == "get":
+                return cmd_vps_pf_get(client, args.uuid, as_json=args.json)
+            if args.pf_action == "set":
+                return cmd_vps_pf_set(
+                    client,
+                    args.uuid,
+                    enabled=bool(args.enable),
+                    force=args.force,
+                    dry_run=args.dry_run,
+                    as_json=args.json,
+                )
+            if args.pf_action == "add-rule":
+                return cmd_vps_pf_add_rule(
+                    client,
+                    args.uuid,
+                    rule_type=args.rule_type,
+                    protocol=args.protocol,
+                    port=args.port,
+                    allowed_ip=args.allowed_ip,
+                    memo=args.memo,
+                    dry_run=args.dry_run,
+                    as_json=args.json,
+                )
+            if args.pf_action == "update-rule":
+                return cmd_vps_pf_update_rule(
+                    client,
+                    args.uuid,
+                    rule_id=args.rule_id,
+                    protocol=args.protocol,
+                    port=args.port,
+                    allowed_ip=args.allowed_ip,
+                    memo=args.memo,
+                    dry_run=args.dry_run,
+                    as_json=args.json,
+                )
+            if args.pf_action == "delete-rule":
+                return cmd_vps_pf_delete_rule(
+                    client,
+                    args.uuid,
+                    rule_id=args.rule_id,
+                    force=args.force,
+                    dry_run=args.dry_run,
+                    as_json=args.json,
+                )
+        if args.vps_action == "os-images":
+            return cmd_vps_os_images(
+                client,
+                args.uuid,
+                available_only=args.available_only,
+                image_type=args.image_type,
+                as_json=args.json,
+            )
+        if args.vps_action == "os-status":
+            return cmd_vps_os_status(client, args.uuid, as_json=args.json)
+        if args.vps_action == "protection":
+            if args.protection_action == "get":
+                return cmd_vps_protection_get(client, args.uuid, as_json=args.json)
+            if args.protection_action == "set":
+                return cmd_vps_protection_set(
+                    client,
+                    args.uuid,
+                    os_reinstall=bool(args.enable),
+                    force=args.force,
+                    dry_run=args.dry_run,
+                    as_json=args.json,
+                )
 
     parser.print_help()
     return 1

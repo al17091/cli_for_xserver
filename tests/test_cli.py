@@ -26,6 +26,14 @@ from cli_for_xserver.commands.dns import (
     validate_priority,
     validate_ttl,
 )
+from cli_for_xserver.commands.vps import (
+    validate_pf_port,
+    validate_pf_protocol,
+    validate_pf_type,
+    validate_reverse_hostname,
+    validate_vps_memo,
+    validate_vps_name,
+)
 
 
 class _FakeResponse:
@@ -242,6 +250,193 @@ class TestCLIParserRouting(unittest.TestCase):
                 rc = main(["--token", "xs_test", "registrar-lock", "get", "example.com"])
             self.assertEqual(rc, 0)
             self.assertIn("Locked:", out.getvalue())
+
+
+class TestVPSCommands(unittest.TestCase):
+    def test_vps_validators(self):
+        self.assertEqual(validate_vps_name("web-server_01"), "web-server_01")
+        for bad_name in ("", "Web01", "bad name", "a" * 51):
+            with self.assertRaises(ValueError):
+                validate_vps_name(bad_name)
+
+        self.assertEqual(validate_vps_memo(""), "")
+        self.assertEqual(validate_vps_memo("x" * 500), "x" * 500)
+        with self.assertRaises(ValueError):
+            validate_vps_memo("x" * 501)
+
+        self.assertEqual(validate_reverse_hostname("mail.example.com."), "mail.example.com")
+        with self.assertRaises(ValueError):
+            validate_reverse_hostname("bad host.example.com")
+
+        self.assertEqual(validate_pf_type("SSH"), "ssh")
+        with self.assertRaises(ValueError):
+            validate_pf_type("invalid_type")
+
+        self.assertEqual(validate_pf_protocol("TCP"), "tcp")
+        with self.assertRaises(ValueError):
+            validate_pf_protocol("sctp")
+
+        self.assertEqual(validate_pf_port("8080"), "8080")
+        self.assertEqual(validate_pf_port("8000-9000"), "8000-9000")
+        for bad_port in ("0", "65536", "9000-8000", "80-80", "abc"):
+            with self.assertRaises(ValueError):
+                validate_pf_port(bad_port)
+
+    def test_packet_filter_rule_validation(self):
+        # Custom without protocol
+        err = io.StringIO()
+        with redirect_stderr(err), patch("urllib.request.urlopen", side_effect=AssertionError("No HTTP")):
+            rc = main(["--token", "xs_test", "vps", "pf", "add-rule", "vps-uuid-1", "--type", "custom"])
+        self.assertEqual(rc, 1)
+        self.assertIn("--protocol", err.getvalue())
+
+        # Custom tcp without port
+        err = io.StringIO()
+        with redirect_stderr(err), patch("urllib.request.urlopen", side_effect=AssertionError("No HTTP")):
+            rc = main(["--token", "xs_test", "vps", "pf", "add-rule", "vps-uuid-1", "--type", "custom", "--protocol", "tcp"])
+        self.assertEqual(rc, 1)
+        self.assertIn("--port", err.getvalue())
+
+        # Custom icmp with port
+        err = io.StringIO()
+        with redirect_stderr(err), patch("urllib.request.urlopen", side_effect=AssertionError("No HTTP")):
+            rc = main(["--token", "xs_test", "vps", "pf", "add-rule", "vps-uuid-1", "--type", "custom", "--protocol", "icmp", "--port", "80"])
+        self.assertEqual(rc, 1)
+        self.assertIn("icmp", err.getvalue())
+
+        # Preset with allowed-ip/memo/protocol/port
+        err = io.StringIO()
+        with redirect_stderr(err), patch("urllib.request.urlopen", side_effect=AssertionError("No HTTP")):
+            rc = main(["--token", "xs_test", "vps", "pf", "add-rule", "vps-uuid-1", "--type", "ssh", "--allowed-ip", "203.0.113.0/24"])
+        self.assertEqual(rc, 1)
+        self.assertIn("custom", err.getvalue())
+
+    def test_vps_dry_run_makes_zero_http_calls(self):
+        invocations = [
+            ["--token", "xs_test", "vps", "set-name", "vps-uuid-1", "web-01", "--dry-run"],
+            ["--token", "xs_test", "vps", "set-memo", "vps-uuid-1", "edge node", "--dry-run"],
+            ["--token", "xs_test", "vps", "set-reverse-dns", "vps-uuid-1", "mail.example.com", "--dry-run"],
+            ["--token", "xs_test", "vps", "power", "start", "vps-uuid-1", "--dry-run"],
+            ["--token", "xs_test", "vps", "power", "reboot", "vps-uuid-1", "--hard", "--dry-run"],
+            ["--token", "xs_test", "vps", "power", "stop", "vps-uuid-1", "--dry-run"],
+            ["--token", "xs_test", "vps", "pf", "set", "vps-uuid-1", "--enable", "--dry-run"],
+            ["--token", "xs_test", "vps", "pf", "add-rule", "vps-uuid-1", "--type", "custom", "--protocol", "tcp", "--port", "8443", "--allowed-ip", "203.0.113.0/24", "--dry-run"],
+            ["--token", "xs_test", "vps", "pf", "update-rule", "vps-uuid-1", "10", "--memo", "updated", "--dry-run"],
+            ["--token", "xs_test", "vps", "pf", "delete-rule", "vps-uuid-1", "10", "--dry-run"],
+            ["--token", "xs_test", "vps", "protection", "set", "vps-uuid-1", "--enable", "--dry-run"],
+        ]
+        with patch("urllib.request.urlopen", side_effect=AssertionError("HTTP call must not happen during --dry-run")):
+            for argv in invocations:
+                out = io.StringIO()
+                err = io.StringIO()
+                with redirect_stdout(out), redirect_stderr(err):
+                    rc = main(argv)
+                self.assertEqual(rc, 0, f"Failed for {argv}: stderr={err.getvalue()}")
+                self.assertIn("[DRY-RUN]", out.getvalue())
+
+    def test_vps_non_interactive_refuses_without_force(self):
+        invocations = [
+            ["--token", "xs_test", "vps", "power", "stop", "vps-uuid-1"],
+            ["--token", "xs_test", "vps", "power", "reboot", "vps-uuid-1"],
+            ["--token", "xs_test", "vps", "pf", "set", "vps-uuid-1", "--disable"],
+            ["--token", "xs_test", "vps", "pf", "delete-rule", "vps-uuid-1", "10"],
+            ["--token", "xs_test", "vps", "protection", "set", "vps-uuid-1", "--disable"],
+        ]
+        with patch("sys.stdin.isatty", return_value=False), patch(
+            "urllib.request.urlopen",
+            side_effect=AssertionError("HTTP call must not happen without -f/--force"),
+        ):
+            for argv in invocations:
+                out = io.StringIO()
+                err = io.StringIO()
+                with redirect_stdout(out), redirect_stderr(err):
+                    rc = main(argv)
+                self.assertEqual(rc, 1, f"Expected refusal for {argv}")
+                self.assertIn("--force", err.getvalue())
+
+    def test_vps_mocked_http_calls_and_aliases(self):
+        # vps list
+        list_body = {
+            "servers": [
+                {
+                    "uuid": "00000000-0000-0000-0000-000000000001",
+                    "name": "web-01",
+                    "vps_type": "vps",
+                    "status": "active",
+                    "ip_address": "198.51.100.10",
+                    "plan_name": "2GB",
+                    "os": "Ubuntu",
+                    "memo": "",
+                }
+            ]
+        }
+        with patch("urllib.request.urlopen", return_value=_FakeResponse(list_body)):
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rc = main(["--token", "xs_test", "vps", "list"])
+            self.assertEqual(rc, 0)
+            self.assertIn("web-01", out.getvalue())
+            self.assertIn("198.51.100.10", out.getvalue())
+
+        # vps get
+        get_body = {
+            "server": {
+                "uuid": "00000000-0000-0000-0000-000000000001",
+                "name": "web-01",
+                "vps_type": "vps",
+                "status": "active",
+                "power": "running",
+                "ip_address": "198.51.100.10",
+                "plan": {"name": "2GB", "vcpu": 3, "memory_gb": 2, "disk_gb": 50},
+            }
+        }
+        with patch("urllib.request.urlopen", return_value=_FakeResponse(get_body)):
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rc = main(["--token", "xs_test", "vps", "get", "00000000-0000-0000-0000-000000000001"])
+            self.assertEqual(rc, 0)
+            self.assertIn("vCPU=3", out.getvalue())
+
+        # vps power reboot --hard -f
+        captured = {}
+
+        def fake_reboot(req, timeout=30):
+            captured["url"] = req.full_url
+            captured["method"] = req.get_method()
+            captured["body"] = json.loads(req.data.decode("utf-8"))
+            return _FakeResponse({})
+
+        with patch("urllib.request.urlopen", side_effect=fake_reboot):
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rc = main(["--token", "xs_test", "vps", "power", "reboot", "vps-uuid-1", "--hard", "-f"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(captured["method"], "POST")
+        self.assertEqual(captured["url"], "https://api.xserver.ne.jp/v1/vps/servers/vps-uuid-1/power/reboot")
+        self.assertEqual(captured["body"], {"force": True})
+
+        # vps packet-filter get (alias)
+        pf_body = {
+            "packet_filter": {
+                "enabled": True,
+                "rules": [{"id": 7, "type": "ssh", "protocol": None, "port": None, "allowed_ip": "all", "memo": None}],
+            }
+        }
+        with patch("urllib.request.urlopen", return_value=_FakeResponse(pf_body)):
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rc = main(["--token", "xs_test", "vps", "packet-filter", "get", "vps-uuid-1"])
+            self.assertEqual(rc, 0)
+            self.assertIn("Enabled: True", out.getvalue())
+            self.assertIn("ssh", out.getvalue())
+
+        # vps protection get
+        with patch("urllib.request.urlopen", return_value=_FakeResponse({"protection": {"os_reinstall": True}})):
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rc = main(["--token", "xs_test", "vps", "protection", "get", "vps-uuid-1"])
+            self.assertEqual(rc, 0)
+            self.assertIn("OS Reinstall Protected: True", out.getvalue())
 
 
 if __name__ == "__main__":

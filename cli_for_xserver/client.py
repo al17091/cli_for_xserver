@@ -15,6 +15,8 @@ from typing import Any, Dict, List, Optional
 XSERVER_API_BASE = "https://api.xserver.ne.jp"
 DEFAULT_CONFIG_PATH = os.path.expanduser("~/.config/xserver/config.json")
 VALID_DNS_TYPES = ("A", "AAAA", "CNAME", "MX", "TXT", "NS", "SRV")
+VALID_PF_TYPES = ("ssh", "web", "web_http", "mysql", "postgresql", "mail", "rdp", "custom")
+VALID_PF_PROTOCOLS = ("tcp", "udp", "icmp")
 
 
 def get_config_path() -> str:
@@ -41,6 +43,18 @@ def normalize_domain(domain: str) -> str:
     if not punycode:
         raise ValueError("Domain name must not be empty.")
     return punycode
+
+
+def validate_vps_uuid(uuid_str: str) -> str:
+    """Validate and normalize a VPS UUID identifier."""
+    if not isinstance(uuid_str, str):
+        raise ValueError("VPS UUID must be a string.")
+    cleaned = uuid_str.strip()
+    if not cleaned:
+        raise ValueError("VPS UUID must not be empty.")
+    if "/" in cleaned or any(ch.isspace() for ch in cleaned):
+        raise ValueError(f"Invalid VPS UUID: {uuid_str!r}")
+    return cleaned
 
 
 def load_token(explicit_token: Optional[str] = None) -> str:
@@ -396,4 +410,178 @@ class XServerClient:
             "PUT",
             f"v1/domain/{norm}/registrar-lock",
             json_data={"locked": locked},
+        )
+
+    # -------------------------------------------------------------
+    # VPS (/v1/vps)
+    # -------------------------------------------------------------
+    def list_vps_plans(self) -> Dict[str, Any]:
+        """GET /v1/vps/plans - Retrieve available VPS plans and pricing."""
+        return self.request("GET", "v1/vps/plans")
+
+    def list_vps_servers(self) -> Dict[str, Any]:
+        """GET /v1/vps/servers - List owned VPS servers."""
+        return self.request("GET", "v1/vps/servers")
+
+    def get_vps_signup_status(self, service_id: str) -> Dict[str, Any]:
+        """GET /v1/vps/signup-status/{id} - Check VPS signup status."""
+        cleaned_id = validate_vps_uuid(service_id)
+        return self.request("GET", f"v1/vps/signup-status/{cleaned_id}")
+
+    def get_vps_server(self, uuid: str) -> Dict[str, Any]:
+        """GET /v1/vps/servers/{uuid} - Retrieve VPS server details."""
+        norm_uuid = validate_vps_uuid(uuid)
+        return self.request("GET", f"v1/vps/servers/{norm_uuid}")
+
+    def set_vps_memo(self, uuid: str, memo: str) -> Dict[str, Any]:
+        """PUT /v1/vps/servers/{uuid}/memo - Update VPS memo."""
+        norm_uuid = validate_vps_uuid(uuid)
+        return self.request(
+            "PUT",
+            f"v1/vps/servers/{norm_uuid}/memo",
+            json_data={"memo": memo},
+        )
+
+    def set_vps_name(self, uuid: str, name: str) -> Dict[str, Any]:
+        """PUT /v1/vps/servers/{uuid}/name - Update VPS name."""
+        norm_uuid = validate_vps_uuid(uuid)
+        return self.request(
+            "PUT",
+            f"v1/vps/servers/{norm_uuid}/name",
+            json_data={"name": name},
+        )
+
+    def set_vps_reverse_dns(self, uuid: str, hostname: str) -> Dict[str, Any]:
+        """PUT /v1/vps/servers/{uuid}/reverse-dns - Update reverse DNS hostname."""
+        norm_uuid = validate_vps_uuid(uuid)
+        return self.request(
+            "PUT",
+            f"v1/vps/servers/{norm_uuid}/reverse-dns",
+            json_data={"hostname": hostname},
+        )
+
+    def get_vps_power(self, uuid: str) -> Dict[str, Any]:
+        """GET /v1/vps/servers/{uuid}/power - Retrieve VPS power status."""
+        norm_uuid = validate_vps_uuid(uuid)
+        return self.request("GET", f"v1/vps/servers/{norm_uuid}/power")
+
+    def start_vps(self, uuid: str) -> Dict[str, Any]:
+        """POST /v1/vps/servers/{uuid}/power/start - Start VPS."""
+        norm_uuid = validate_vps_uuid(uuid)
+        return self.request("POST", f"v1/vps/servers/{norm_uuid}/power/start")
+
+    def reboot_vps(self, uuid: str, hard: bool = False) -> Dict[str, Any]:
+        """POST /v1/vps/servers/{uuid}/power/reboot - Reboot VPS."""
+        norm_uuid = validate_vps_uuid(uuid)
+        return self.request(
+            "POST",
+            f"v1/vps/servers/{norm_uuid}/power/reboot",
+            json_data={"force": hard},
+        )
+
+    def stop_vps(self, uuid: str) -> Dict[str, Any]:
+        """POST /v1/vps/servers/{uuid}/power/stop - Stop VPS."""
+        norm_uuid = validate_vps_uuid(uuid)
+        return self.request("POST", f"v1/vps/servers/{norm_uuid}/power/stop")
+
+    def get_vps_packet_filter(self, uuid: str) -> Dict[str, Any]:
+        """GET /v1/vps/servers/{uuid}/packet-filter - Get packet filter settings."""
+        norm_uuid = validate_vps_uuid(uuid)
+        return self.request("GET", f"v1/vps/servers/{norm_uuid}/packet-filter")
+
+    def set_vps_packet_filter(self, uuid: str, enabled: bool) -> Dict[str, Any]:
+        """PUT /v1/vps/servers/{uuid}/packet-filter - Enable/disable packet filter."""
+        norm_uuid = validate_vps_uuid(uuid)
+        return self.request(
+            "PUT",
+            f"v1/vps/servers/{norm_uuid}/packet-filter",
+            json_data={"enabled": enabled},
+        )
+
+    def add_vps_packet_filter_rule(
+        self,
+        uuid: str,
+        rule_type: str,
+        protocol: Optional[str] = None,
+        port: Optional[str] = None,
+        allowed_ip: Optional[str] = None,
+        memo: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """POST /v1/vps/servers/{uuid}/packet-filter/rules - Add packet filter rule."""
+        norm_uuid = validate_vps_uuid(uuid)
+        payload: Dict[str, Any] = {"type": rule_type}
+        if protocol is not None:
+            payload["protocol"] = protocol
+        if port is not None:
+            payload["port"] = port
+        if allowed_ip is not None:
+            payload["allowed_ip"] = allowed_ip
+        if memo is not None:
+            payload["memo"] = memo
+        return self.request(
+            "POST",
+            f"v1/vps/servers/{norm_uuid}/packet-filter/rules",
+            json_data=payload,
+        )
+
+    def update_vps_packet_filter_rule(
+        self,
+        uuid: str,
+        rule_id: str,
+        protocol: Optional[str] = None,
+        port: Optional[str] = None,
+        allowed_ip: Optional[str] = None,
+        memo: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """PUT /v1/vps/servers/{uuid}/packet-filter/rules/{rule_id} - Update rule."""
+        norm_uuid = validate_vps_uuid(uuid)
+        payload: Dict[str, Any] = {}
+        if protocol is not None:
+            payload["protocol"] = protocol
+        if port is not None:
+            payload["port"] = port
+        if allowed_ip is not None:
+            payload["allowed_ip"] = allowed_ip
+        if memo is not None:
+            payload["memo"] = memo
+        return self.request(
+            "PUT",
+            f"v1/vps/servers/{norm_uuid}/packet-filter/rules/{rule_id}",
+            json_data=payload,
+        )
+
+    def delete_vps_packet_filter_rule(
+        self, uuid: str, rule_id: str
+    ) -> Dict[str, Any]:
+        """DELETE /v1/vps/servers/{uuid}/packet-filter/rules/{rule_id} - Delete rule."""
+        norm_uuid = validate_vps_uuid(uuid)
+        return self.request(
+            "DELETE",
+            f"v1/vps/servers/{norm_uuid}/packet-filter/rules/{rule_id}",
+        )
+
+    def list_vps_os_images(self, uuid: str) -> Dict[str, Any]:
+        """GET /v1/vps/servers/{uuid}/os-images - List available OS images."""
+        norm_uuid = validate_vps_uuid(uuid)
+        return self.request("GET", f"v1/vps/servers/{norm_uuid}/os-images")
+
+    def get_vps_os_reinstall_status(self, uuid: str) -> Dict[str, Any]:
+        """GET /v1/vps/servers/{uuid}/os-reinstall - Get OS reinstall status."""
+        norm_uuid = validate_vps_uuid(uuid)
+        return self.request("GET", f"v1/vps/servers/{norm_uuid}/os-reinstall")
+
+    def get_vps_protection(self, uuid: str) -> Dict[str, Any]:
+        """GET /v1/vps/servers/{uuid}/protection - Get operation protection."""
+        norm_uuid = validate_vps_uuid(uuid)
+        return self.request("GET", f"v1/vps/servers/{norm_uuid}/protection")
+
+    def set_vps_protection(
+        self, uuid: str, os_reinstall: bool
+    ) -> Dict[str, Any]:
+        """PUT /v1/vps/servers/{uuid}/protection - Update operation protection."""
+        norm_uuid = validate_vps_uuid(uuid)
+        return self.request(
+            "PUT",
+            f"v1/vps/servers/{norm_uuid}/protection",
+            json_data={"os_reinstall": os_reinstall},
         )
